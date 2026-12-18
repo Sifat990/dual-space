@@ -32,3 +32,10 @@ Per-clone Android ID: unique 16-hex ID stored per clone, editable/randomizable,
 applied on clone creation and every open via
 `settings put --user <id> secure android_id <id>` (verified with `settings get`).
 Main profile Android ID is never touched.
+Per-clone storage choice: Internal vs SD card. Volumes detected via root
+`sm list-volumes all` + `df`; move via `pm move-package <pkg> <volumeUuid>`
+(verified with `pm path --user`). Honest limits: only adoptable (private:) SD
+accepts apps — portable (public:) SD and many ROMs block the move, and the app
+reports the ROM result; package code location is shared across users while
+clone data remains separate per user. Global install-location is NOT changed
+(it would affect the main profile).

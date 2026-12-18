@@ -336,6 +336,43 @@ public class MainActivity extends Activity {
             .setNegativeButton("Close",null).show();
     }
 
+    void storageDialog(String label,String pkg,int uid){
+        if(uid<=0){ toast("Clone user missing"); return; }
+        toast("Detecting storage volumes…");
+        new Thread(()->{
+            String vols=sh("sm list-volumes all");
+            String df=sh("df -h /data /storage/* 2>/dev/null | head -20");
+            // find removable volume uuid: private:<uuid> or public:<uuid> lines (not emulated)
+            String sdUuid=""; String sdLine="";
+            for(String line: vols.split("\n")){
+                String t=line.trim();
+                if((t.startsWith("private:")||t.startsWith("public:")) && t.contains("mounted")){
+                    String uuid=t.split("[ :]+")[1];
+                    if(!uuid.equals("emulated") && !uuid.isEmpty()){ sdUuid=uuid; sdLine=t; if(t.startsWith("private:")) break; }
+                }
+            }
+            final String fSd=sdUuid; final String info="Volumes:\n"+vols.trim()+"\n\n"+df.trim()
+                +"\n\nSD volume: "+(fSd.isEmpty()?"none detected":sdLine)
+                +"\nNote: apps can move only to ADOPTABLE (private:) SD. Portable (public:) SD / ROM may block pm move-package. Moving package code affects all users' app location; clone DATA stays separate per user.";
+            runOnUiThread(()->new AlertDialog.Builder(this).setTitle(label+" — Storage (FREE)")
+                .setMessage(info)
+                .setPositiveButton("Internal",(d,w)->moveCloneStorage(label,pkg,uid,"internal","Internal"))
+                .setNeutralButton(fSd.isEmpty()?"SD (none)":"SD Card",(d,w)->{
+                    if(fSd.isEmpty()) toast("No SD volume detected — insert SD / format as adoptable");
+                    else moveCloneStorage(label,pkg,uid,fSd,"SD Card"); })
+                .setNegativeButton("Close",null).show());
+        }).start();
+    }
+    void moveCloneStorage(String label,String pkg,int uid,String vol,String name){
+        new Thread(()->{
+            String r=sh("pm move-package "+pkg+" "+vol);
+            String path=sh("pm path --user "+uid+" "+pkg).trim();
+            boolean ok=r.toLowerCase().contains("success")||r.trim().isEmpty();
+            if(ok) prefs.edit().putString("storage_"+uid,name).apply();
+            runOnUiThread(()->{ renderClones(); toast(ok?("Storage → "+name+" ✓ "+path):("Move blocked by ROM: "+r.trim())); });
+        }).start();
+    }
+
     void addShortcut(String label,String pkg){
         try{
             Intent launch=getPackageManager().getLaunchIntentForPackage(pkg);
@@ -364,20 +401,22 @@ public class MainActivity extends Activity {
             texts.addView(tv("Separate account • separate data",11,0xFFC4B5FD,false));
             texts.addView(tv("MAC  "+(cuid>0?cloneMac(cuid):"—")+"  •  FREE",11,0xFFA7F3D0,true));
             texts.addView(tv("Android ID  "+(cuid>0?cloneAid(cuid):"—"),11,0xFF93C5FD,true));
+            texts.addView(tv("Storage  "+prefs.getString("storage_"+cuid,"Internal"),11,0xFFFCD34D,true));
             card.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout btns=new LinearLayout(this); btns.setOrientation(LinearLayout.VERTICAL);
-            Button open=btn("Open",0xFF7C3AED); Button mac=btn("MAC",0xFF0F766E); Button aid=btn("Android ID",0xFF1D4ED8); Button clear=btn("Clear",0xFFB45309); Button del=btn("Delete",0xFF991B1B);
-            btns.addView(open); btns.addView(mac); btns.addView(aid); btns.addView(clear); btns.addView(del); card.addView(btns);
+            Button open=btn("Open",0xFF7C3AED); Button mac=btn("MAC",0xFF0F766E); Button aid=btn("Android ID",0xFF1D4ED8); Button stor=btn("Storage",0xFF92400E); Button clear=btn("Clear",0xFFB45309); Button del=btn("Delete",0xFF991B1B);
+            btns.addView(open); btns.addView(mac); btns.addView(aid); btns.addView(stor); btns.addView(clear); btns.addView(del); card.addView(btns);
             final int fcuid=cuid;
             mac.setOnClickListener(v->macDialog(p[1],fcuid));
             aid.setOnClickListener(v->aidDialog(p[1],fcuid));
+            stor.setOnClickListener(v->storageDialog(p[1],p[0],fcuid));
             clear.setOnClickListener(v->clearCloneData(p[1],p[0],fcuid));
             open.setOnClickListener(v->launchClone(p[0],p[2],cuid));
             del.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Delete clone?")
                 .setMessage(p[1]+" clone data (User "+cuid+") will be removed. Your main app/data will NOT be touched.")
                 .setPositiveButton("Delete",(d,w)->new Thread(()->{
                     if(cuid>0){ sh("pm uninstall --user "+cuid+" "+p[0]); sh("pm remove-user "+cuid); }
-                    prefs.edit().remove("mac_"+cuid).remove("aid_"+cuid).apply();
+                    prefs.edit().remove("mac_"+cuid).remove("aid_"+cuid).remove("storage_"+cuid).apply();
                     Set<String> ns=new HashSet<>(prefs.getStringSet("clones",new HashSet<>())); ns.remove(s);
                     prefs.edit().putStringSet("clones",ns).apply();
                     runOnUiThread(()->{ renderClones(); toast("Clone deleted"); });
