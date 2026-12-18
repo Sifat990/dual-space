@@ -44,3 +44,8 @@ clone data remains separate per user. Global install-location is NOT changed
 - Clone launch fix: switches clone user to foreground (`am switch-user`) before starting activity — background-user activities are invisible. Dual Space installs itself into clone user for switching back. Foreground verified via dumpsys.
 - Kernel MAC robust sequence: randomization settings off → `svc wifi disable` → `ip link set dev <iface> down/address/up` → verify → `svc wifi enable` → re-verify; fallbacks: quick re-apply, `ifconfig hw ether`, address-only/sysfs, alternative wl* interfaces. Interface auto-detected.
 - Diagnostic Log button: every launch/MAC command + output logged in-app.
+
+## v1.7
+- No work-profile UI. Each clone gets a pinned home-screen shortcut (app icon + clone-number badge, e.g. "WhatsApp Clone 1") that opens the clone directly.
+- My Clones is a launcher-style icon grid: tap to open, long-press for MAC / Android ID / Storage / Clear / Delete / Add to home screen.
+- Honest limit: a true in-process VirtualApp-style engine is a multi-month native project and breaks on many modern apps; this build uses Android secondary users (root) behind shortcuts, so opening a clone briefly switches the system user. It feels like a separate app on the home screen, but is not a virtualized container.

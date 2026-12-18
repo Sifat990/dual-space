@@ -120,16 +120,14 @@ public class MainActivity extends Activity {
         LinearLayout hero=new LinearLayout(this); hero.setOrientation(LinearLayout.VERTICAL);
         hero.setBackground(grad(0xFF6D28D9,0xFF2563EB,24)); hero.setPadding(dp(20),dp(20),dp(20),dp(20));
         hero.addView(tv("∞  Dual Space-Multi Account",29,Color.WHITE,true));
-        hero.addView(tv("Multiple Accounts • Root Clone Engine • Premium • v1.6",14,0xFFE0E7FF,false));
+        hero.addView(tv("Multiple Accounts • Root Clone Engine • Premium • v1.7",14,0xFFE0E7FF,false));
         TextView plan=tv("● FREE  •  All features unlocked (incl. per-clone MAC)",13,0xFFA7F3D0,true); plan.setPadding(0,dp(8),0,0); hero.addView(plan);
         status=tv("Checking root…",13,0xFFFFF7CC,false); status.setPadding(0,dp(10),0,0); hero.addView(status);
         root.addView(hero);
 
         LinearLayout row=new LinearLayout(this); row.setPadding(0,dp(14),0,dp(6));
         Button setup=btn("⚡ Setup Clone Space",0xFF7C3AED);
-        Button work=btn("Work Profile",0xFF334155);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1); lp.setMargins(0,0,dp(8),0);
-        row.addView(setup,lp); row.addView(work,new LinearLayout.LayoutParams(0,-2,1));
+        row.addView(setup,new LinearLayout.LayoutParams(-1,-2));
         root.addView(row);
         LinearLayout row2=new LinearLayout(this); row2.setGravity(Gravity.CENTER_VERTICAL); row2.setPadding(0,dp(4),0,dp(6));
         Switch paid=new Switch(this); paid.setText("Paid mode structure"); paid.setTextColor(0xFFCBD5E1); paid.setTextSize(13);
@@ -139,7 +137,8 @@ public class MainActivity extends Activity {
         Button restoreMac=btn("Restore original MAC",0xFF334155);
         restoreMac.setOnClickListener(v->new Thread(()->{ String o=prefs.getString("orig_mac",""); String r=o.isEmpty()?"No original MAC saved yet":applyMac(o); runOnUiThread(()->toast(r)); }).start());
         Button diag=btn("Diagnostic Log",0xFF475569); diag.setOnClickListener(v->showLog());
-        row2.addView(paid,new LinearLayout.LayoutParams(0,-2,1)); row2.addView(diag); row2.addView(restoreMac);
+        Button upd=btn("⬆ Check Update",0xFF0F766E); upd.setOnClickListener(v->checkUpdate(true));
+        row2.addView(paid,new LinearLayout.LayoutParams(0,-2,1)); row2.addView(upd); row2.addView(diag); row2.addView(restoreMac);
         root.addView(row2);
         Switch restoreClose=new Switch(this); restoreClose.setText("Restore original MAC when clone closed (return to Dual Space)");
         restoreClose.setTextColor(0xFFCBD5E1); restoreClose.setTextSize(13);
@@ -147,12 +146,6 @@ public class MainActivity extends Activity {
         restoreClose.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("restore_on_close",on).apply());
         root.addView(restoreClose);
         setup.setOnClickListener(v->setupSpace());
-        work.setOnClickListener(v->{
-            try{ Intent i=new Intent("android.app.action.PROVISION_MANAGED_PROFILE");
-                i.putExtra("android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME",new ComponentName(this,MainActivity.class));
-                startActivity(i);
-            }catch(Exception e){ toast("Work profile provisioning not available on this ROM"); }
-        });
 
         root.addView(tv("My Clones",20,Color.WHITE,true));
         cloneBox=new LinearLayout(this); cloneBox.setOrientation(LinearLayout.VERTICAL); root.addView(cloneBox);
@@ -169,16 +162,25 @@ public class MainActivity extends Activity {
         });
 
         loadApps(); renderApps(""); renderClones();
+        handleShortcut(getIntent());
+        if(getIntent()==null||getIntent().getStringExtra("clone_pkg")==null) checkUpdate(false);
         new Thread(()->{
             String id=sh("id");
             rootOk=id.contains("uid=0");
             dualUserId=findDualUser();
             runOnUiThread(()->status.setText(rootOk?
-                ("Root OK • Clone space: "+(dualUserId>=0?("User "+dualUserId+" ready"):"not created yet — tap Setup")):
+                ("Root OK • Clone space: "+(dualUserId>=0?"ready":"not created yet — tap Setup")):
                 "Root not granted — grant KernelSU root to Dual Space"));
         }).start();
     }
 
+    protected void onNewIntent(Intent i){ super.onNewIntent(i); setIntent(i); handleShortcut(i); }
+    void handleShortcut(Intent i){
+        if(i==null) return;
+        String pkg=i.getStringExtra("clone_pkg"); String act=i.getStringExtra("clone_act");
+        int uid=i.getIntExtra("clone_uid",-1);
+        if(pkg!=null && act!=null && uid>0){ toast("Opening "+i.getStringExtra("clone_label")+"…"); launchClone(pkg,act,uid); }
+    }
     protected void onResume(){
         super.onResume();
         if(prefs!=null && prefs.getBoolean("restore_on_close",true)
@@ -343,7 +345,7 @@ public class MainActivity extends Activity {
             set.add(pkg+"|"+label+" Clone "+n+"|"+activity+"|"+uid);
             prefs.edit().putStringSet("clones",set).apply();
             final int fuid=uid; final int fn=n;
-            runOnUiThread(()->{ renderClones(); toast(label+" Clone "+fn+" ready — fresh account (clear: "+clr.trim()+")"); launchClone(pkg,activity,fuid); });
+            runOnUiThread(()->{ renderClones(); pinCloneShortcut(label+" Clone "+fn,pkg,activity,fuid); toast(label+" Clone "+fn+" ready — fresh account, shortcut added to home screen"); launchClone(pkg,activity,fuid); });
         }).start();
     }
 
@@ -473,56 +475,175 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    void addShortcut(String label,String pkg){
+    android.graphics.drawable.Icon badgedIcon(String pkg,String label){
         try{
-            Intent launch=getPackageManager().getLaunchIntentForPackage(pkg);
+            Drawable d=getPackageManager().getApplicationIcon(pkg);
+            int sz=dp(108); Bitmap bmp=Bitmap.createBitmap(sz,sz,Bitmap.Config.ARGB_8888);
+            Canvas c=new Canvas(bmp); d.setBounds(0,0,sz,sz); d.draw(c);
+            Paint ring=new Paint(Paint.ANTI_ALIAS_FLAG); ring.setColor(0xFF7C3AED);
+            c.drawCircle(sz-dp(22),sz-dp(22),dp(20),ring);
+            Paint ring2=new Paint(Paint.ANTI_ALIAS_FLAG); ring2.setColor(Color.WHITE); ring2.setStyle(Paint.Style.STROKE); ring2.setStrokeWidth(dp(3));
+            c.drawCircle(sz-dp(22),sz-dp(22),dp(20),ring2);
+            Paint t=new Paint(Paint.ANTI_ALIAS_FLAG); t.setColor(Color.WHITE); t.setTextSize(dp(22)); t.setTypeface(Typeface.DEFAULT_BOLD); t.setTextAlign(Paint.Align.CENTER);
+            String num=label.replaceAll(".*Clone\\s*","").trim(); if(num.isEmpty()||num.length()>2) num="2";
+            c.drawText(num,sz-dp(22),sz-dp(22)+dp(8),t);
+            return android.graphics.drawable.Icon.createWithBitmap(bmp);
+        }catch(Exception e){ return android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.sym_def_app_icon); }
+    }
+    void pinCloneShortcut(String label,String pkg,String activity,int uid){
+        try{
+            if(uid<=0){ toast("Clone missing — shortcut not added"); return; }
+            Intent open=new Intent(this,MainActivity.class);
+            open.setAction(Intent.ACTION_VIEW);
+            open.putExtra("clone_pkg",pkg); open.putExtra("clone_act",activity);
+            open.putExtra("clone_uid",uid); open.putExtra("clone_label",label);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
             android.content.pm.ShortcutManager sm=getSystemService(android.content.pm.ShortcutManager.class);
             if(sm!=null && sm.isRequestPinShortcutSupported()){
-                android.content.pm.ShortcutInfo si=new android.content.pm.ShortcutInfo.Builder(this,"clone_"+pkg)
-                    .setShortLabel(label+" 2").setLongLabel(label+" Clone")
-                    .setIcon(android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.sym_def_app_icon))
-                    .setIntent(launch).build();
-                sm.requestPinShortcut(si,null); toast("Shortcut requested");
-            } else toast("Pin shortcut not supported by launcher");
-        }catch(Exception e){ toast("Shortcut failed"); }
+                android.content.pm.ShortcutInfo si=new android.content.pm.ShortcutInfo.Builder(this,"ds_clone_"+uid)
+                    .setShortLabel(label).setLongLabel(label+" — Dual Space clone")
+                    .setIcon(badgedIcon(pkg,label)).setIntent(open).build();
+                sm.requestPinShortcut(si,null); toast("📌 "+label+" shortcut → home screen");
+            } else toast("Launcher does not support pinned shortcuts");
+        }catch(Exception e){ toast("Shortcut failed: "+e.getMessage()); }
     }
+    void addShortcut(String label,String pkg){ toast("Create a clone first — its shortcut is added automatically"); }
 
     void renderClones(){
         cloneBox.removeAllViews();
         Set<String> set=prefs.getStringSet("clones",new HashSet<>());
-        if(set.isEmpty()){ cloneBox.addView(tv("No clones yet. Tap any app below.",13,0xFF94A3B8,false)); return; }
+        if(set.isEmpty()){ cloneBox.addView(tv("No clones yet. Tap any app below — clone + home-screen shortcut will be created.",13,0xFF94A3B8,false)); return; }
+        LinearLayout gridRow=null; int col=0;
         for(String s: new TreeSet<>(set)){
             String[] p=s.split("\\|"); if(p.length<3) continue; final int cuid=(p.length>3)?parseUid(p[3]):-1;
-            LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setBackground(cardBg(0xFF1B1440,0xFF7C3AED)); card.setPadding(dp(14),dp(12),dp(14),dp(12));
-            LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2); cp.setMargins(0,dp(5),0,dp(5)); card.setLayoutParams(cp);
-            LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
-            texts.addView(tv(p[1]+" ②",16,Color.WHITE,true));
-            texts.addView(tv("Separate account • separate data",11,0xFFC4B5FD,false));
-            texts.addView(tv("MAC  "+(cuid>0?cloneMac(cuid):"—")+"  •  FREE",11,0xFFA7F3D0,true));
-            texts.addView(tv("Android ID  "+(cuid>0?cloneAid(cuid):"—"),11,0xFF93C5FD,true));
-            texts.addView(tv("Storage  "+prefs.getString("storage_"+cuid,"Internal"),11,0xFFFCD34D,true));
-            card.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
-            LinearLayout btns=new LinearLayout(this); btns.setOrientation(LinearLayout.VERTICAL);
-            Button open=btn("Open",0xFF7C3AED); Button mac=btn("MAC",0xFF0F766E); Button aid=btn("Android ID",0xFF1D4ED8); Button stor=btn("Storage",0xFF92400E); Button clear=btn("Clear",0xFFB45309); Button del=btn("Delete",0xFF991B1B);
-            btns.addView(open); btns.addView(mac); btns.addView(aid); btns.addView(stor); btns.addView(clear); btns.addView(del); card.addView(btns);
+            if(col%4==0){ gridRow=new LinearLayout(this); gridRow.setOrientation(LinearLayout.HORIZONTAL);
+                gridRow.setPadding(0,dp(6),0,dp(6)); cloneBox.addView(gridRow); }
+            col++;
+            LinearLayout cell=new LinearLayout(this); cell.setOrientation(LinearLayout.VERTICAL); cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setBackground(cardBg(0xFF1B1440,0xFF7C3AED)); cell.setPadding(dp(6),dp(10),dp(6),dp(10));
+            LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1); cp.setMargins(dp(4),0,dp(4),0); cell.setLayoutParams(cp);
+            ImageView iv=new ImageView(this);
+            try{ iv.setImageDrawable(getPackageManager().getApplicationIcon(p[0])); }catch(Exception e){}
+            FrameLayout wrap=new FrameLayout(this); wrap.addView(iv,new FrameLayout.LayoutParams(dp(56),dp(56)));
+            TextView badge=tv(p[1].replaceAll(".*Clone\\s*","").trim(),12,Color.WHITE,true);
+            badge.setGravity(Gravity.CENTER); badge.setBackground(grad(0xFF7C3AED,0xFF7C3AED,20));
+            FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.BOTTOM|Gravity.END); wrap.addView(badge,bp);
+            cell.addView(wrap);
+            TextView name=tv(p[1],12,Color.WHITE,true); name.setGravity(Gravity.CENTER); name.setMaxLines(2); name.setPadding(0,dp(6),0,0); cell.addView(name);
+            TextView sub=tv("Tap to open • hold for options",9,0xFFC4B5FD,false); sub.setGravity(Gravity.CENTER); cell.addView(sub);
             final int fcuid=cuid;
-            mac.setOnClickListener(v->macDialog(p[1],fcuid));
-            aid.setOnClickListener(v->aidDialog(p[1],fcuid));
-            stor.setOnClickListener(v->storageDialog(p[1],p[0],fcuid));
-            clear.setOnClickListener(v->clearCloneData(p[1],p[0],fcuid));
-            open.setOnClickListener(v->launchClone(p[0],p[2],cuid));
-            del.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Delete clone?")
-                .setMessage(p[1]+" clone data (User "+cuid+") will be removed. Your main app/data will NOT be touched.")
-                .setPositiveButton("Delete",(d,w)->new Thread(()->{
-                    if(cuid>0){ sh("pm uninstall --user "+cuid+" "+p[0]); sh("pm remove-user "+cuid); }
-                    prefs.edit().remove("mac_"+cuid).remove("aid_"+cuid).remove("storage_"+cuid).apply();
-                    Set<String> ns=new HashSet<>(prefs.getStringSet("clones",new HashSet<>())); ns.remove(s);
-                    prefs.edit().putStringSet("clones",ns).apply();
-                    runOnUiThread(()->{ renderClones(); toast("Clone deleted"); });
-                }).start())
-                .setNegativeButton("Cancel",null).show());
-            cloneBox.addView(card);
+            cell.setOnClickListener(v->launchClone(p[0],p[2],fcuid));
+            cell.setOnLongClickListener(v->{
+                new AlertDialog.Builder(this).setTitle(p[1])
+                  .setMessage("MAC "+(fcuid>0?cloneMac(fcuid):"—")+"\nAndroid ID "+(fcuid>0?cloneAid(fcuid):"—")+"\nStorage "+prefs.getString("storage_"+fcuid,"Internal"))
+                  .setItems(new CharSequence[]{"📌 Add to home screen","MAC address","Android ID","Storage","Clear data","Delete clone"},(d,w)->{
+                    if(w==0) pinCloneShortcut(p[1],p[0],p[2],fcuid);
+                    else if(w==1) macDialog(p[1],fcuid);
+                    else if(w==2) aidDialog(p[1],fcuid);
+                    else if(w==3) storageDialog(p[1],p[0],fcuid);
+                    else if(w==4) clearCloneData(p[1],p[0],fcuid);
+                    else new AlertDialog.Builder(this).setTitle("Delete clone?")
+                        .setMessage(p[1]+" data will be removed. Your main app/data will NOT be touched.")
+                        .setPositiveButton("Delete",(d2,w2)->new Thread(()->{
+                            if(fcuid>0){ sh("pm uninstall --user "+fcuid+" "+p[0]); sh("pm remove-user "+fcuid); }
+                            prefs.edit().remove("mac_"+fcuid).remove("aid_"+fcuid).remove("storage_"+fcuid).apply();
+                            Set<String> ns=new HashSet<>(prefs.getStringSet("clones",new HashSet<>())); ns.remove(s);
+                            prefs.edit().putStringSet("clones",ns).apply();
+                            runOnUiThread(()->{ renderClones(); toast("Clone deleted"); });
+                        }).start()).setNegativeButton("Cancel",null).show();
+                  }).show();
+                return true;
+            });
+            gridRow.addView(cell);
         }
+        // pad last row
+        if(gridRow!=null){ int rem=(4-(col%4))%4; for(int i=0;i<rem;i++){ View sp=new View(this);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,1,1); lp.setMargins(dp(4),0,dp(4),0); sp.setLayoutParams(lp); gridRow.addView(sp); } }
+    }
+
+    // ---------- In-app live updater (GitHub releases) ----------
+    static final String UPDATE_JSON="https://github.com/Sifat990/dual-space/releases/latest/download/version.json";
+    int curVersionCode(){ try{ return getPackageManager().getPackageInfo(getPackageName(),0).versionCode; }catch(Exception e){ return 0; } }
+    String httpGet(String url) throws Exception{
+        java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();
+        c.setInstanceFollowRedirects(true); c.setConnectTimeout(10000); c.setReadTimeout(15000);
+        c.setRequestProperty("User-Agent","DualSpace-Updater");
+        java.io.BufferedReader r=new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream()));
+        StringBuilder sb=new StringBuilder(); String line; while((line=r.readLine())!=null) sb.append(line);
+        r.close(); return sb.toString();
+    }
+    void checkUpdate(boolean manual){
+        new Thread(()->{
+            try{
+                String json=httpGet(UPDATE_JSON);
+                org.json.JSONObject o=new org.json.JSONObject(json);
+                int vc=o.getInt("versionCode"); String vn=o.optString("versionName",""+vc);
+                String url=o.getString("download_url"); String notes=o.optString("notes","");
+                if(vc>curVersionCode()){
+                    notifyUpdate(vn);
+                    runOnUiThread(()->new AlertDialog.Builder(this)
+                        .setTitle("⬆ Update available — v"+vn)
+                        .setMessage(notes+"\n\nDownload and install now?")
+                        .setPositiveButton("Update now",(d,w)->downloadUpdate(url,vn))
+                        .setNegativeButton("Later",null).show());
+                } else if(manual) runOnUiThread(()->toast("You are on the latest version ✓"));
+            }catch(Exception e){ if(manual) runOnUiThread(()->toast("Update check failed: "+e.getMessage())); log("update check: "+e); }
+        }).start();
+    }
+    void notifyUpdate(String vn){
+        try{
+            NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+            if(Build.VERSION.SDK_INT>=26) nm.createNotificationChannel(new NotificationChannel("updates","Updates",NotificationManager.IMPORTANCE_DEFAULT));
+            Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,"updates"):new Notification.Builder(this);
+            Intent i=new Intent(this,MainActivity.class);
+            PendingIntent pi=PendingIntent.getActivity(this,7,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+            nm.notify(7,b.setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle("Dual Space update v"+vn+" available")
+                .setContentText("Tap to download and install").setContentIntent(pi).setAutoCancel(true).build());
+        }catch(Exception ignored){}
+    }
+    void downloadUpdate(String url,String vn){
+        ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);
+        TextView info=tv("Starting download…",13,Color.WHITE,false);
+        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(20),dp(16),dp(20),dp(8));
+        box.addView(bar); box.addView(info);
+        AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Downloading v"+vn).setView(box).setCancelable(false).create();
+        dlg.show();
+        new Thread(()->{
+            try{
+                java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();
+                c.setInstanceFollowRedirects(true); c.setRequestProperty("User-Agent","DualSpace-Updater");
+                int total=c.getContentLength();
+                File out=new File(getExternalFilesDir(null),"update.apk");
+                java.io.InputStream in=c.getInputStream(); java.io.FileOutputStream fos=new java.io.FileOutputStream(out);
+                byte[] buf=new byte[16384]; int n; long done=0; long t0=System.currentTimeMillis(); long lastUi=0;
+                while((n=in.read(buf))>0){ fos.write(buf,0,n); done+=n;
+                    long now=System.currentTimeMillis();
+                    if(now-lastUi>300){ lastUi=now; final long fd=done; final long el=Math.max(1,now-t0);
+                        runOnUiThread(()->{ int pct=total>0?(int)(fd*100/total):0; bar.setProgress(pct);
+                            double mb=fd/1048576.0, tot=total>0?total/1048576.0:0, spd=fd/1024.0/(el/1000.0);
+                            info.setText(pct+"%  •  "+String.format("%.2f",mb)+(tot>0?(" / "+String.format("%.2f",tot)):"")+" MB  •  "+String.format("%.0f",spd)+" KB/s"); }); }
+                }
+                fos.close(); in.close();
+                runOnUiThread(()->{ dlg.dismiss(); installUpdate(out); });
+            }catch(Exception e){ runOnUiThread(()->{ dlg.dismiss(); toast("Download failed: "+e.getMessage()); }); }
+        }).start();
+    }
+    void installUpdate(File apk){
+        new AlertDialog.Builder(this).setTitle("Install update?")
+            .setMessage("Download complete. Install the new version now?")
+            .setPositiveButton("Install",(d,w)->{
+                try{
+                    android.net.Uri uri=android.net.Uri.parse("content://com.sifat.dualspace.apk/update.apk");
+                    Intent i=new Intent(Intent.ACTION_VIEW);
+                    i.setDataAndType(uri,"application/vnd.android.package-archive");
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                }catch(Exception e){
+                    new Thread(()->{ String r=sh("pm install -r "+apk.getAbsolutePath());
+                        runOnUiThread(()->toast("Root install: "+r.trim())); }).start();
+                }
+            }).setNegativeButton("Later",null).show();
     }
 }
