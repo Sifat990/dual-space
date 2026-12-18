@@ -53,3 +53,6 @@ clone data remains separate per user. Global install-location is NOT changed
 ## v1.8
 - Clone opens FIRST immediately: switch-user + start before any MAC work (old order blocked ~20s on svc wifi disable/enable, clone looked like it never opened).
 - Background root MAC watcher (`/data/local/tmp/ds_mac_watcher.sh`, log `/data/local/tmp/ds_mac.log`): diagnostic log proved kernel MAC applies pre-enable (verify=true) but framework overwrites with randomized MAC on Wi-Fi enable. Watcher disables randomization settings (+ tries `cmd wifi set-mac-randomization`), polls wlan0 every 2s, re-applies target MAC via `ip link set down/address/up` whenever it changes, stops after 30s stable or 15 reapplies. Restore-original stops watcher first.
+
+## v2.0
+Multiple Accounts style UI: blue header, white clone grid tiles, + Add tile opening alphabetical app list with + buttons, Adding progress dialog, long-press menu (Home Screen / Location Edit / Edit name / Delete / One Key Repair + MAC/Android ID/Clear/Secret Zone), Secret Zone tile (PIN, hidden clones), Get VIP tile (free now), notification hint banner. Root engine, per-clone MAC watcher, Android ID, storage choice and in-app updater kept.
