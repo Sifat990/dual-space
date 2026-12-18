@@ -39,3 +39,8 @@ accepts apps — portable (public:) SD and many ROMs block the move, and the app
 reports the ROM result; package code location is shared across users while
 clone data remains separate per user. Global install-location is NOT changed
 (it would affect the main profile).
+
+## v1.6
+- Clone launch fix: switches clone user to foreground (`am switch-user`) before starting activity — background-user activities are invisible. Dual Space installs itself into clone user for switching back. Foreground verified via dumpsys.
+- Kernel MAC robust sequence: randomization settings off → `svc wifi disable` → `ip link set dev <iface> down/address/up` → verify → `svc wifi enable` → re-verify; fallbacks: quick re-apply, `ifconfig hw ether`, address-only/sysfs, alternative wl* interfaces. Interface auto-detected.
+- Diagnostic Log button: every launch/MAC command + output logged in-app.
