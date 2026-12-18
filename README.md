@@ -4,3 +4,31 @@ True app cloning for rooted Android (KernelSU/Magisk) using Android secondary us
 Each clone has separate account/data. Main user data is never touched. Delete asks confirmation and only uninstalls for the clone user.
 Non-root: launcher shortcuts + work-profile provisioning intent (limited by Android).
 Build: `./build.sh` (manual aapt2/javac/d8 pipeline, minSdk 24, target 34). MIT License.
+
+## v1.1 fresh-account fix
+Clone creation now: `pm create-user` → `am start-user -w <id>` (wait until RUNNING) →
+`cmd package install-existing --user <id> <pkg>` (verified via `pm list packages --user`) →
+`pm enable --user <id>` → `pm clear --user <id> <pkg>` before first launch →
+`am start --user <id> -a MAIN -c LAUNCHER -n <pkg>/<activity>`.
+Guards refuse any operation on user 0 / missing clone user, so the main (old) account
+can never open by fallback. Each clone also has a **Clear data** button
+(`am force-stop --user` + `pm clear --user`, clone user only).
+
+## v1.2 premium UI + per-clone MAC (FREE now)
+Premium dark UI, FREE badge, paid-mode structure toggle (gating OFF — everything
+unlocked until Sifat enables paid). Each clone gets a unique locally-administered
+MAC stored per clone, editable/randomizable, applied on clone launch via root:
+`ip link set wlan0 down; ip link set wlan0 address <MAC>; ip link set wlan0 up`
+(verified from `/sys/class/net/wlan0/address`; original MAC saved + Restore button).
+Honest Android limits: one wlan0 only, so the last launched clone's MAC is the
+active one (no simultaneous per-app MACs); Wi-Fi reconnects briefly; some
+drivers / Android MAC randomization may override the set address.
+MAC apply is kernel-level via root `ip link set dev wlan0 down/address/up`,
+verified with `ip link show dev wlan0` (link/ether). Optional
+"Restore original MAC when clone closed" (default ON) restores the saved
+original MAC when returning to Dual Space after a clone launch.
+Driver may reject the address — the app reports the verified result honestly.
+Per-clone Android ID: unique 16-hex ID stored per clone, editable/randomizable,
+applied on clone creation and every open via
+`settings put --user <id> secure android_id <id>` (verified with `settings get`).
+Main profile Android ID is never touched.
