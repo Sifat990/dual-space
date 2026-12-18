@@ -163,7 +163,7 @@ public class MainActivity extends Activity {
         LinearLayout hero=new LinearLayout(this); hero.setOrientation(LinearLayout.VERTICAL);
         hero.setBackground(grad(0xFF6D28D9,0xFF2563EB,24)); hero.setPadding(dp(20),dp(20),dp(20),dp(20));
         hero.addView(tv("∞  Dual Space-Multi Account",29,Color.WHITE,true));
-        hero.addView(tv("Multiple Accounts • Root Clone Engine • Premium • v1.8",14,0xFFE0E7FF,false));
+        hero.addView(tv("Multiple Accounts • Root Clone Engine • Premium • v1.9",14,0xFFE0E7FF,false));
         TextView plan=tv("● FREE  •  All features unlocked (incl. per-clone MAC)",13,0xFFA7F3D0,true); plan.setPadding(0,dp(8),0,0); hero.addView(plan);
         status=tv("Checking root…",13,0xFFFFF7CC,false); status.setPadding(0,dp(10),0,0); hero.addView(status);
         root.addView(hero);
@@ -600,20 +600,47 @@ public class MainActivity extends Activity {
     }
 
     // ---------- In-app live updater (GitHub releases) ----------
-    static final String UPDATE_JSON="https://github.com/Sifat990/dual-space/releases/latest/download/version.json";
+    // v1.9: Wi-Fi flap/DNS failures (UnknownHost github.com) must not kill update check.
+    // Alternate hosts + retry with backoff; auto check stays silent, toast only on manual.
+    static final String[] UPDATE_JSON_URLS={
+        "https://raw.githubusercontent.com/Sifat990/dual-space/main/version.json",
+        "https://github.com/Sifat990/dual-space/releases/latest/download/version.json",
+        "https://cdn.jsdelivr.net/gh/Sifat990/dual-space@main/version.json"
+    };
+    static final String UPDATE_JSON=UPDATE_JSON_URLS[1];
     int curVersionCode(){ try{ return getPackageManager().getPackageInfo(getPackageName(),0).versionCode; }catch(Exception e){ return 0; } }
     String httpGet(String url) throws Exception{
         java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();
-        c.setInstanceFollowRedirects(true); c.setConnectTimeout(10000); c.setReadTimeout(15000);
+        c.setInstanceFollowRedirects(true); c.setConnectTimeout(8000); c.setReadTimeout(12000);
         c.setRequestProperty("User-Agent","DualSpace-Updater");
+        c.setRequestProperty("Cache-Control","no-cache");
+        int code=c.getResponseCode();
+        if(code<200||code>=300){ c.disconnect(); throw new java.io.IOException("HTTP "+code+" "+url); }
         java.io.BufferedReader r=new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream()));
         StringBuilder sb=new StringBuilder(); String line; while((line=r.readLine())!=null) sb.append(line);
-        r.close(); return sb.toString();
+        r.close(); c.disconnect(); return sb.toString();
+    }
+    String fetchUpdateJson() throws Exception{
+        Exception last=null;
+        long[] backoff={0,2000,5000,10000};
+        for(int round=0;round<backoff.length;round++){
+            if(backoff[round]>0){ log("update retry in "+(backoff[round]/1000)+"s"); Thread.sleep(backoff[round]); }
+            for(String base:UPDATE_JSON_URLS){
+                try{
+                    String url=base+(base.contains("?")?"&":"?")+"t="+System.currentTimeMillis();
+                    String json=httpGet(url);
+                    new org.json.JSONObject(json).getInt("versionCode"); // validate
+                    log("update json ok via "+base);
+                    return json;
+                }catch(Exception e){ last=e; log("update try failed "+base+" : "+e); }
+            }
+        }
+        throw last!=null?last:new java.io.IOException("update check failed");
     }
     void checkUpdate(boolean manual){
         new Thread(()->{
             try{
-                String json=httpGet(UPDATE_JSON);
+                String json=fetchUpdateJson();
                 org.json.JSONObject o=new org.json.JSONObject(json);
                 int vc=o.getInt("versionCode"); String vn=o.optString("versionName",""+vc);
                 String url=o.getString("download_url"); String notes=o.optString("notes","");
@@ -625,7 +652,7 @@ public class MainActivity extends Activity {
                         .setPositiveButton("Update now",(d,w)->downloadUpdate(url,vn))
                         .setNegativeButton("Later",null).show());
                 } else if(manual) runOnUiThread(()->toast("You are on the latest version ✓"));
-            }catch(Exception e){ if(manual) runOnUiThread(()->toast("Update check failed: "+e.getMessage())); log("update check: "+e); }
+            }catch(Exception e){ if(manual) runOnUiThread(()->toast("Update check failed (network/DNS). Wi-Fi on kore abar Check Update dao.")); log("update check: "+e); }
         }).start();
     }
     void notifyUpdate(String vn){
