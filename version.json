@@ -1,1 +1,1 @@
-{"versionCode":8,"versionName":"1.7","download_url":"https://github.com/Sifat990/dual-space/releases/latest/download/DualSpace.apk","notes":"Home-screen clone shortcuts with badge, launcher-style clone grid, no work-profile feel, in-app live updater."}
+{"versionCode":9,"versionName":"1.8","download_url":"https://github.com/Sifat990/dual-space/releases/latest/download/DualSpace.apk","notes":"Clone opens FIRST immediately (no 20s MAC delay). Background MAC watcher reapplies clone MAC whenever Wi-Fi framework overwrites it with randomized MAC, until stable."}

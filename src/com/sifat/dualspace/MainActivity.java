@@ -110,6 +110,49 @@ public class MainActivity extends Activity {
         return "MAC not applied (now "+now+") \u2014 see Diagnostic Log";
     }
 
+
+    // v1.8: background root MAC watcher. Diagnostic log showed kernel MAC applies
+    // pre-enable (verify=true) but framework overwrites it with a randomized MAC on
+    // Wi-Fi enable/reconnect. Watcher polls wlan0 and re-applies target whenever it
+    // changes, until stable 30s (max 15 reapplies, then gives up and logs).
+    void stopMacWatcher(){ sh("kill $(cat /data/local/tmp/ds_mac_watcher.pid 2>/dev/null) 2>/dev/null; pkill -f ds_mac_watcher.sh 2>/dev/null; echo stopped"); }
+    void startMacWatcher(String mac,int uid){
+        if(!validMac(mac)) return;
+        mac=mac.toUpperCase();
+        String iface=wifiIface();
+        String cur=currentMac(iface);
+        if(prefs.getString("orig_mac","").isEmpty() && validMac(cur) && !cur.equals(mac))
+            prefs.edit().putString("orig_mac",cur).apply();
+        prefs.edit().putBoolean("mac_active",!mac.equalsIgnoreCase(prefs.getString("orig_mac",""))).apply();
+        String script="#!/system/bin/sh\n"
+          +"TARGET=$1; IFACE=$2; UIDN=$3\n"
+          +"echo \"watcher start target=$TARGET iface=$IFACE uid=$UIDN $(date)\"\n"
+          +"for k in wifi_mac_randomization_enabled wifi_connected_mac_randomization_enabled wifi_p2p_mac_randomization_enabled wifi_scan_mac_randomization_enabled; do settings put global $k 0; settings put --user $UIDN global $k 0 2>/dev/null; done\n"
+          +"cmd wifi set-mac-randomization disabled 2>&1\n"
+          +"cmd wifi set-mac-randomization-enabled 0 2>&1\n"
+          +"cmd wifi help 2>&1 | grep -i mac\n"
+          +"stable=0; tries=0; end=$(( $(date +%s) + 600 ))\n"
+          +"while [ $(date +%s) -lt $end ]; do\n"
+          +" cur=$(cat /sys/class/net/$IFACE/address 2>/dev/null | tr a-f A-F)\n"
+          +" if [ \"$cur\" = \"$TARGET\" ]; then stable=$((stable+2)); echo \"ok cur=$cur stable=${stable}s\"; [ $stable -ge 30 ] && { echo \"MAC STABLE $TARGET done\"; exit 0; }\n"
+          +" else stable=0; tries=$((tries+1)); echo \"reapply $tries cur=$cur target=$TARGET\"; [ $tries -gt 15 ] && { echo \"GIVE UP after 15 reapplies cur=$cur\"; exit 1; }\n"
+          +"  ip link set dev $IFACE down; ip link set dev $IFACE address $TARGET; ip link set dev $IFACE up; sleep 6; fi\n"
+          +" sleep 2\n"
+          +"done\n"
+          +"echo \"watcher timeout cur=$(cat /sys/class/net/$IFACE/address)\"\n";
+        try{
+            String b64=android.util.Base64.encodeToString(script.getBytes("UTF-8"),android.util.Base64.NO_WRAP);
+            stopMacWatcher();
+            String out=sh("echo "+b64+" | base64 -d > /data/local/tmp/ds_mac_watcher.sh; chmod 755 /data/local/tmp/ds_mac_watcher.sh; "
+                +"nohup sh /data/local/tmp/ds_mac_watcher.sh "+mac+" "+iface+" "+uid+" > /data/local/tmp/ds_mac.log 2>&1 & echo $! > /data/local/tmp/ds_mac_watcher.pid; cat /data/local/tmp/ds_mac_watcher.pid");
+            log("mac-watcher started target="+mac+" iface="+iface+" pid="+out.trim());
+        }catch(Exception e){ log("mac-watcher start failed "+e); }
+    }
+    void importWatcherLog(){
+        String tail=sh("tail -30 /data/local/tmp/ds_mac.log 2>/dev/null");
+        if(tail!=null && !tail.trim().isEmpty()) log("mac-watcher log:\n"+tail.trim());
+    }
+
     protected void onCreate(Bundle b){
         super.onCreate(b);
         prefs=getSharedPreferences("dual",MODE_PRIVATE);
@@ -120,7 +163,7 @@ public class MainActivity extends Activity {
         LinearLayout hero=new LinearLayout(this); hero.setOrientation(LinearLayout.VERTICAL);
         hero.setBackground(grad(0xFF6D28D9,0xFF2563EB,24)); hero.setPadding(dp(20),dp(20),dp(20),dp(20));
         hero.addView(tv("∞  Dual Space-Multi Account",29,Color.WHITE,true));
-        hero.addView(tv("Multiple Accounts • Root Clone Engine • Premium • v1.7",14,0xFFE0E7FF,false));
+        hero.addView(tv("Multiple Accounts • Root Clone Engine • Premium • v1.8",14,0xFFE0E7FF,false));
         TextView plan=tv("● FREE  •  All features unlocked (incl. per-clone MAC)",13,0xFFA7F3D0,true); plan.setPadding(0,dp(8),0,0); hero.addView(plan);
         status=tv("Checking root…",13,0xFFFFF7CC,false); status.setPadding(0,dp(10),0,0); hero.addView(status);
         root.addView(hero);
@@ -135,7 +178,7 @@ public class MainActivity extends Activity {
         paid.setOnCheckedChangeListener((v,on)->{ prefs.edit().putBoolean("paid_structure",on).apply();
             toast(on?"Paid structure ON — gating still OFF, everything free until you enable it":"Free mode — all features unlocked"); });
         Button restoreMac=btn("Restore original MAC",0xFF334155);
-        restoreMac.setOnClickListener(v->new Thread(()->{ String o=prefs.getString("orig_mac",""); String r=o.isEmpty()?"No original MAC saved yet":applyMac(o); runOnUiThread(()->toast(r)); }).start());
+        restoreMac.setOnClickListener(v->new Thread(()->{ stopMacWatcher(); importWatcherLog(); String o=prefs.getString("orig_mac",""); String r=o.isEmpty()?"No original MAC saved yet":applyMac(o); runOnUiThread(()->toast(r)); }).start());
         Button diag=btn("Diagnostic Log",0xFF475569); diag.setOnClickListener(v->showLog());
         Button upd=btn("⬆ Check Update",0xFF0F766E); upd.setOnClickListener(v->checkUpdate(true));
         row2.addView(paid,new LinearLayout.LayoutParams(0,-2,1)); row2.addView(upd); row2.addView(diag); row2.addView(restoreMac);
@@ -186,7 +229,7 @@ public class MainActivity extends Activity {
         if(prefs!=null && prefs.getBoolean("restore_on_close",true)
            && prefs.getBoolean("clone_launched",false) && prefs.getBoolean("mac_active",false)){
             prefs.edit().putBoolean("clone_launched",false).apply();
-            new Thread(()->{ String o=prefs.getString("orig_mac",""); if(!o.isEmpty()){ String r=applyMac(o);
+            new Thread(()->{ stopMacWatcher(); importWatcherLog(); String o=prefs.getString("orig_mac",""); if(!o.isEmpty()){ String r=applyMac(o);
                 runOnUiThread(()->toast("Clone closed — "+r)); } }).start();
         }
     }
@@ -351,47 +394,42 @@ public class MainActivity extends Activity {
 
     void launchClone(String pkg,String activity,int uid){
         if(uid<=0){ toast("Clone user missing \u2014 NOT opening main account. Delete & recreate clone."); return; }
-        toast("Opening clone (User "+uid+")\u2026");
+        toast("Opening clone\u2026");
         new Thread(()->{
-            log("launchClone pkg="+pkg+" act="+activity+" uid="+uid);
-            startUserAndWait(uid);
-            if(!installForUser(uid,pkg)){ runOnUiThread(()->toast("Clone app not installed for user "+uid+" \u2014 see Diagnostic Log")); return; }
-            // Install Dual Space itself into clone user so user can switch back / manage clones there
-            shL("self-install","cmd package install-existing --user "+uid+" "+getPackageName());
-            String aidResult=applyAid(uid);
-            String macResult=applyMac(cloneMac(uid)); // non-fatal: launch continues regardless
-            log("mac="+macResult+" aid="+aidResult);
-            prefs.edit().putBoolean("clone_launched",true).apply();
-            // KEY FIX: activity in background user is invisible. Switch clone user to FOREGROUND first.
-            String sw=shL("switch-user","am switch-user "+uid);
-            try{ Thread.sleep(2500); }catch(Exception ignored){}
-            String curUser=shL("current-user","am get-current-user").trim();
-            log("current user after switch="+curUser);
-            String out="";
-            if(curUser.equals(String.valueOf(uid))){
-                out=shL("start-fg","am start --user "+uid+" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "+pkg+"/"+activity);
-                if(out.toLowerCase().contains("error")||out.toLowerCase().contains("exception"))
-                    out=shL("start-fg2","cmd activity start-activity --user "+uid+" -n "+pkg+"/"+activity);
-            } else {
-                // switch refused: try every route, logged
-                out=shL("start-bg","am start --user "+uid+" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "+pkg+"/"+activity);
+            // v1.8: OPEN CLONE FIRST. Old order ran ~20s of MAC svc wifi disable/enable
+            // before switch-user, so clone appeared to not open at all.
+            log("launchClone FIRST pkg="+pkg+" act="+activity+" uid="+uid);
+            applyAid(uid); // fast, before app reads it
+            // quick installed check only (no retry loop delaying launch)
+            String chk=sh("pm list packages --user "+uid+" "+pkg);
+            if(!chk.contains("package:"+pkg)){
+                startUserAndWait(uid);
+                if(!installForUser(uid,pkg)){ runOnUiThread(()->toast("Clone app not installed for user "+uid+" \u2014 see Diagnostic Log")); return; }
+            }
+            shL("switch-user","am switch-user "+uid);
+            try{ Thread.sleep(1200); }catch(Exception ignored){}
+            String curUser=sh("am get-current-user").trim();
+            if(!curUser.equals(String.valueOf(uid))){
+                log("switch retry cur="+curUser);
+                startUserAndWait(uid);
+                shL("switch-user2","am switch-user "+uid);
+                try{ Thread.sleep(1500); }catch(Exception ignored){}
+                curUser=sh("am get-current-user").trim();
+            }
+            log("current user="+curUser);
+            String out=shL("start-fg","am start --user "+uid+" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "+pkg+"/"+activity);
+            if(out.toLowerCase().contains("error")||out.toLowerCase().contains("exception")){
+                out=shL("start-fg2","cmd activity start-activity --user "+uid+" -n "+pkg+"/"+activity);
                 if(out.toLowerCase().contains("error")||out.toLowerCase().contains("exception"))
                     out=shL("start-monkey","monkey -p "+pkg+" --user "+uid+" -c android.intent.category.LAUNCHER 1");
-                if(out.toLowerCase().contains("error")||out.toLowerCase().contains("exception"))
-                    out=shL("start-cmd","cmd activity start --user "+uid+" -n "+pkg+"/"+activity);
             }
-            // Verify foreground activity belongs to clone pkg
-            boolean fg=false;
-            for(int i=0;i<6;i++){
-                String d=sh("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity|ResumedActivity' | head -5");
-                log("fg-check "+d.trim().replace("\n"," | "));
-                if(d.contains(pkg)){ fg=true; break; }
-                try{ Thread.sleep(700); }catch(Exception ignored){}
-            }
-            final String msg=(fg?("Clone open \u2713 User "+uid+" \u2022 "+macResult)
-                :("Launch sent (User "+uid+", current="+curUser+") \u2022 "+macResult+" \u2014 if not visible, check Diagnostic Log"))
-                +" \u2022 Switch back: user switcher / Dual Space in clone";
-            runOnUiThread(()->toast(msg));
+            prefs.edit().putBoolean("clone_launched",true).apply();
+            final String cu=curUser;
+            runOnUiThread(()->toast(cu.equals(String.valueOf(uid))?"Clone open \u2713":"Launch sent (current user="+cu+") \u2014 see Diagnostic Log"));
+            // AFTER clone is open: self-install for switch-back + background MAC watcher
+            shL("self-install","cmd package install-existing --user "+uid+" "+getPackageName());
+            startMacWatcher(cloneMac(uid),uid);
+            log("clone launched, MAC watcher running in background");
         }).start();
     }
 
@@ -418,7 +456,7 @@ public class MainActivity extends Activity {
             .setPositiveButton("Save & Apply",(d,w)->{ String m=in.getText().toString().trim().toUpperCase();
                 if(!validMac(m)){ toast("Invalid MAC format"); return; }
                 prefs.edit().putString("mac_"+uid,m).apply(); renderClones();
-                new Thread(()->{ String r=applyMac(m); runOnUiThread(()->toast(r)); }).start(); })
+                new Thread(()->{ startMacWatcher(m,uid); runOnUiThread(()->toast("MAC watcher applying "+m+" in background")); }).start(); })
             .setNeutralButton("Randomize",(d,w)->{ String m=randomMac(); prefs.edit().putString("mac_"+uid,m).apply(); renderClones(); toast("New MAC: "+m); })
             .setNegativeButton("Close",null).show();
     }

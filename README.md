@@ -49,3 +49,7 @@ clone data remains separate per user. Global install-location is NOT changed
 - No work-profile UI. Each clone gets a pinned home-screen shortcut (app icon + clone-number badge, e.g. "WhatsApp Clone 1") that opens the clone directly.
 - My Clones is a launcher-style icon grid: tap to open, long-press for MAC / Android ID / Storage / Clear / Delete / Add to home screen.
 - Honest limit: a true in-process VirtualApp-style engine is a multi-month native project and breaks on many modern apps; this build uses Android secondary users (root) behind shortcuts, so opening a clone briefly switches the system user. It feels like a separate app on the home screen, but is not a virtualized container.
+
+## v1.8
+- Clone opens FIRST immediately: switch-user + start before any MAC work (old order blocked ~20s on svc wifi disable/enable, clone looked like it never opened).
+- Background root MAC watcher (`/data/local/tmp/ds_mac_watcher.sh`, log `/data/local/tmp/ds_mac.log`): diagnostic log proved kernel MAC applies pre-enable (verify=true) but framework overwrites with randomized MAC on Wi-Fi enable. Watcher disables randomization settings (+ tries `cmd wifi set-mac-randomization`), polls wlan0 every 2s, re-applies target MAC via `ip link set down/address/up` whenever it changes, stops after 30s stable or 15 reapplies. Restore-original stops watcher first.
