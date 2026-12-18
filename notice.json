@@ -1,7 +1,7 @@
 {
   "enabled": true,
-  "id": "welcome-1",
-  "title": "Dual Space-Multi Account",
-  "message": "স্বাগতম! Dual Space-Multi Account ব্যবহার করার জন্য ধন্যবাদ। নতুন আপডেট ও জরুরি নোটিশ এখানেই জানানো হবে।\n\nWelcome! Thank you for using Dual Space-Multi Account. Updates and important notices will appear here.",
+  "id": "airdrop-only-1",
+  "title": "📢 নোটিশ / Notice",
+  "message": "এই অ্যাপটি শুধুমাত্র এয়ারড্রপ মাল্টি-অ্যাকাউন্ট ব্যবহারকারীদের জন্য।\n\nThis app is only for airdrop multi-account users.\n\n— সিফাত / Sifat",
   "url": ""
 }
