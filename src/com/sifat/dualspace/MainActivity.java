@@ -34,7 +34,7 @@ public class MainActivity extends Activity {
 
         LinearLayout hero=new LinearLayout(this); hero.setOrientation(LinearLayout.VERTICAL);
         hero.setBackground(grad(0xFF6D28D9,0xFF2563EB,24)); hero.setPadding(dp(20),dp(20),dp(20),dp(20));
-        hero.addView(tv("∞  Dual Space",30,Color.WHITE,true));
+        hero.addView(tv("∞  Dual Space-Multi Account",30,Color.WHITE,true));
         hero.addView(tv("Multiple Accounts • Root Clone Engine",14,0xFFE0E7FF,false));
         status=tv("Checking root…",13,0xFFFFF7CC,false); status.setPadding(0,dp(10),0,0); hero.addView(status);
         root.addView(hero);
